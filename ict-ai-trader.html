@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ICT AI Trading Assistant</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #060a0f; color: #dde6f0; font-family: system-ui, sans-serif; }
+input, textarea, button { font-family: inherit; }
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: #0b1118; }
+::-webkit-scrollbar-thumb { background: #182030; border-radius: 2px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useRef, useEffect } = React;
+
+const C = {
+  bg:"#060a0f", bg2:"#0b1118", bg3:"#101820",
+  border:"#182030", gold:"#f0b429", bull:"#00d084",
+  bear:"#ff4757", blue:"#3d9eff", btc:"#f7931a",
+  text:"#dde6f0", muted:"#4a6070", purple:"#a78bfa"
+};
+
+const Tag = ({col, children}) => (
+  <span style={{display:"inline-block",fontSize:9,padding:"2px 8px",borderRadius:3,
+    fontFamily:"monospace",fontWeight:700,marginRight:4,marginTop:3,
+    background:`${col}22`,color:col,border:`1px solid ${col}44`}}>{children}</span>
+);
+
+const Card = ({children, accent, style={}}) => (
+  <div style={{background:C.bg2,border:`1px solid ${accent?accent+"33":C.border}`,
+    borderRadius:12,padding:16,marginBottom:12,...style}}>{children}</div>
+);
+
+const SecTitle = ({children, color=C.muted}) => (
+  <div style={{fontSize:9,color,fontFamily:"monospace",letterSpacing:2,
+    textTransform:"uppercase",marginBottom:12,fontWeight:700}}>{children}</div>
+);
+
+// ── AI ANALYST ──────────────────────────────────────────────────────────────
+function AITab() {
+  const [img, setImg]       = useState(null);
+  const [b64, setB64]       = useState(null);
+  const [ctx, setCtx]       = useState("");
+  const [loading, setLoad]  = useState(false);
+  const [result, setRes]    = useState(null);
+  const [err, setErr]       = useState("");
+  const fileRef             = useRef();
+
+  const onFile = (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    setImg(URL.createObjectURL(f));
+    setRes(null); setErr("");
+    const r = new FileReader();
+    r.onload = (ev) => setB64(ev.target.result.split(",")[1]);
+    r.readAsDataURL(f);
+  };
+
+  const analyze = async () => {
+    if (!b64) return;
+    setLoad(true); setErr(""); setRes(null);
+    const prompt = `You are an expert ICT / Smart Money Concepts trading analyst.
+Analyze this chart image and respond ONLY with valid JSON (no markdown, no backticks):
+{
+  "pair": "symbol or Unknown",
+  "timeframe": "TF or Unknown",
+  "htfBias": "Bullish|Bearish|Neutral",
+  "biasReason": "brief reason",
+  "marketPhase": "Accumulation|Manipulation|Distribution|Trending",
+  "liquidityGrab": "BSL Grab|SSL Grab|None Detected|Pending",
+  "liqDetail": "brief explanation",
+  "keyZones": [{"type":"OB|FVG|SSL|BSL|S/R","level":"price or area","direction":"Bullish|Bearish","strength":"Strong|Moderate|Weak"}],
+  "mssStatus": "Confirmed Bullish|Confirmed Bearish|Pending|None",
+  "entrySignal": "BUY|SELL|WAIT|NO TRADE",
+  "entryReason": "2-3 lines in Hinglish",
+  "suggestedEntry": "price zone",
+  "suggestedSL": "price or description",
+  "suggestedTP1": "first target",
+  "suggestedTP2": "second target",
+  "rrEstimate": "1:2|1:3|1:4|N/A",
+  "riskWarnings": ["warning1","warning2"],
+  "confidenceScore": 0-100,
+  "summary": "2-3 sentence Hinglish summary"
+}
+Trader context: ${ctx||"None"}`;
+
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({
+          model:"claude-sonnet-4-6", max_tokens:1000,
+          messages:[{role:"user",content:[
+            {type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}},
+            {type:"text",text:prompt}
+          ]}]
+        })
+      });
+      const data = await res.json();
+      const raw = data.content?.map(i=>i.text||"").join("") || "";
+      const parsed = JSON.parse(raw.replace(/```json|```/g,"").trim());
+      setRes(parsed);
+    } catch(e) {
+      setErr("❌ Analysis fail hua. Clear chart image use karo aur dobara try karo.");
+    }
+    setLoad(false);
+  };
+
+  const sigCol = s => s==="BUY"?C.bull:s==="SELL"?C.bear:s==="WAIT"?C.gold:C.muted;
+  const confCol = n => n>=70?C.bull:n>=40?C.gold:C.bear;
+
+  return (
+    <div>
+      <Card>
+        <SecTitle>Chart Upload Karo</SecTitle>
+        <div onClick={()=>fileRef.current.click()} style={{
+          border:`2px dashed ${img?C.gold+"66":C.border}`,borderRadius:10,
+          padding:img?0:36,cursor:"pointer",textAlign:"center",
+          background:"#080f18",overflow:"hidden"
+        }}>
+          {img
+            ? <img src={img} alt="chart" style={{width:"100%",display:"block",borderRadius:8}}/>
+            : <>
+                <div style={{fontSize:36,marginBottom:8}}>📸</div>
+                <div style={{fontSize:12,color:C.gold,fontWeight:600}}>Chart Screenshot Upload Karo</div>
+                <div style={{fontSize:10,color:C.muted,marginTop:4}}>TradingView, MT4, Binance — koi bhi</div>
+              </>
+          }
+        </div>
+        <input ref={fileRef} type="file" accept="image/*" onChange={onFile} style={{display:"none"}}/>
+
+        {img && <>
+          <div style={{marginTop:10}}>
+            <div style={{fontSize:10,color:C.muted,fontFamily:"monospace",marginBottom:5}}>CONTEXT (optional)</div>
+            <textarea value={ctx} onChange={e=>setCtx(e.target.value)}
+              placeholder="e.g. XAUUSD 15min, bearish bias 4H pe, NY session..."
+              style={{width:"100%",background:"#060d18",border:`1px solid ${C.border}`,
+                borderRadius:8,padding:"9px 12px",color:C.text,fontSize:11,
+                resize:"none",height:56,outline:"none"}}/>
+          </div>
+          <button onClick={analyze} disabled={loading} style={{
+            width:"100%",marginTop:10,padding:12,borderRadius:9,border:"none",
+            cursor:loading?"not-allowed":"pointer",
+            background:loading?"#1e2d45":`linear-gradient(135deg,${C.gold},${C.btc})`,
+            color:loading?C.muted:"#000",fontSize:13,fontWeight:700,letterSpacing:1
+          }}>{loading?"🔍 ANALYZING...":"⚡ AI SE ANALYZE KARWAO"}</button>
+        </>}
+      </Card>
+
+      {err && <div style={{background:"rgba(255,71,87,0.1)",border:`1px solid ${C.bear}44`,
+        borderRadius:10,padding:12,fontSize:11,color:C.bear,marginBottom:12}}>{err}</div>}
+
+      {result && <>
+        {/* Signal */}
+        <div style={{background:`${sigCol(result.entrySignal)}12`,
+          border:`1.5px solid ${sigCol(result.entrySignal)}55`,
+          borderRadius:12,padding:16,marginBottom:12,textAlign:"center"}}>
+          <div style={{fontSize:9,color:C.muted,fontFamily:"monospace",letterSpacing:2,marginBottom:6}}>AI SIGNAL</div>
+          <div style={{fontSize:26,fontWeight:800,fontFamily:"monospace",color:sigCol(result.entrySignal)}}>
+            {result.entrySignal==="BUY"?"📈 BUY":result.entrySignal==="SELL"?"📉 SELL":result.entrySignal==="WAIT"?"⏳ WAIT":"🚫 NO TRADE"}
+          </div>
+          <div style={{fontSize:11,color:C.muted,marginTop:6,lineHeight:1.6}}>{result.entryReason}</div>
+          <div style={{marginTop:8}}>
+            <Tag col={result.htfBias==="Bullish"?C.bull:result.htfBias==="Bearish"?C.bear:C.muted}>{result.htfBias} BIAS</Tag>
+            <Tag col={C.blue}>{result.timeframe}</Tag>
+          </div>
+        </div>
+
+        {/* Confidence */}
+        <Card>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+            <SecTitle children="AI Confidence"/>
+            <div style={{fontFamily:"monospace",fontSize:20,fontWeight:700,color:confCol(result.confidenceScore)}}>{result.confidenceScore}%</div>
+          </div>
+          <div style={{height:6,background:C.border,borderRadius:3,overflow:"hidden"}}>
+            <div style={{height:"100%",width:`${result.confidenceScore}%`,background:confCol(result.confidenceScore),borderRadius:3}}/>
+          </div>
+          <div style={{fontSize:11,color:C.muted,marginTop:8,fontStyle:"italic"}}>{result.summary}</div>
+        </Card>
+
+        {/* Structure */}
+        <Card>
+          <SecTitle>Market Structure</SecTitle>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+            {[
+              {l:"Pair",v:result.pair,c:C.gold},
+              {l:"Phase",v:result.marketPhase,c:C.purple},
+              {l:"Liquidity",v:result.liquidityGrab,c:C.blue},
+              {l:"MSS",v:result.mssStatus,c:result.mssStatus?.includes("Bullish")?C.bull:result.mssStatus?.includes("Bearish")?C.bear:C.gold},
+            ].map(item=>(
+              <div key={item.l} style={{background:C.bg3,borderRadius:8,padding:"10px 12px"}}>
+                <div style={{fontSize:9,color:C.muted,fontFamily:"monospace",marginBottom:3}}>{item.l}</div>
+                <div style={{fontSize:11,fontWeight:600,color:item.c,lineHeight:1.3}}>{item.v}</div>
+              </div>
+            ))}
+          </div>
+          {result.liqDetail && <div style={{marginTop:8,fontSize:10,color:C.muted,lineHeight:1.5,background:C.bg3,borderRadius:7,padding:9}}>{result.liqDetail}</div>}
+        </Card>
+
+        {/* Key Zones */}
+        {result.keyZones?.length > 0 && (
+          <Card>
+            <SecTitle>Key Zones</SecTitle>
+            {result.keyZones.map((z,i)=>(
+              <div key={i} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 0",
+                borderBottom:i<result.keyZones.length-1?`1px solid ${C.border}`:"none"}}>
+                <div style={{background:z.direction==="Bullish"?`${C.bull}22`:`${C.bear}22`,
+                  color:z.direction==="Bullish"?C.bull:C.bear,
+                  fontSize:9,fontFamily:"monospace",fontWeight:700,padding:"3px 7px",borderRadius:4,flexShrink:0}}>{z.type}</div>
+                <div style={{flex:1,fontSize:11,color:C.text}}>{z.level}</div>
+                <Tag col={z.strength==="Strong"?C.bull:z.strength==="Moderate"?C.gold:C.muted}>{z.strength}</Tag>
+              </div>
+            ))}
+          </Card>
+        )}
+
+        {/* Trade Plan */}
+        <Card accent={sigCol(result.entrySignal)}>
+          <SecTitle>Trade Plan</SecTitle>
+          {[
+            {l:"🎯 Entry",v:result.suggestedEntry,c:C.gold},
+            {l:"🛑 Stop Loss",v:result.suggestedSL,c:C.bear},
+            {l:"✅ TP1",v:result.suggestedTP1,c:C.bull},
+            {l:"🚀 TP2",v:result.suggestedTP2,c:C.bull},
+            {l:"📐 R:R",v:result.rrEstimate,c:C.purple},
+          ].map(item=>(
+            <div key={item.l} style={{display:"flex",justifyContent:"space-between",
+              alignItems:"center",padding:"8px 0",borderBottom:`1px solid ${C.border}`}}>
+              <div style={{fontSize:11,color:C.muted}}>{item.l}</div>
+              <div style={{fontSize:12,fontWeight:600,color:item.c,fontFamily:"monospace",textAlign:"right",maxWidth:"55%"}}>{item.v}</div>
+            </div>
+          ))}
+        </Card>
+
+        {result.riskWarnings?.length > 0 && (
+          <Card>
+            <SecTitle color={C.bear}>Risk Warnings</SecTitle>
+            {result.riskWarnings.map((w,i)=>(
+              <div key={i} style={{fontSize:11,color:"#ff8a95",padding:"5px 0",lineHeight:1.5}}>⚠️ {w}</div>
+            ))}
+          </Card>
+        )}
+      </>}
+    </div>
+  );
+}
+
+// ── SETUP BUILDER ───────────────────────────────────────────────────────────
+function SetupTab() {
+  const [bias,setBias]   = useState(null);
+  const [liq,setLiq]     = useState(null);
+  const [zone,setZone]   = useState(null);
+  const [mss,setMss]     = useState(null);
+  const [kz,setKz]       = useState(null);
+
+  const score = [bias,liq,zone,mss,kz].filter(v=>v&&v!=="no"&&v!=="none"&&v!=="off").length;
+
+  const signal = () => {
+    if (!bias||!liq||liq==="none") return null;
+    if (bias==="bull"&&liq==="ssl"&&mss==="yes") return {text:"📈 BUY — Entry Lo!",col:C.bull};
+    if (bias==="bear"&&liq==="bsl"&&mss==="yes") return {text:"📉 SELL — Entry Lo!",col:C.bear};
+    if (mss!=="yes") return {text:"⏳ MSS ka wait karo",col:C.gold};
+    return {text:"⚠️ Conflicting — Skip karo",col:C.muted};
+  };
+
+  const Row = ({label,opts,val,set}) => (
+    <div style={{marginBottom:14}}>
+      <div style={{fontSize:10,color:C.muted,fontFamily:"monospace",letterSpacing:1,marginBottom:6}}>{label}</div>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+        {opts.map(o=>(
+          <button key={o.v} onClick={()=>set(o.v)} style={{
+            padding:"7px 14px",borderRadius:7,fontSize:11,fontWeight:600,cursor:"pointer",
+            border:`1.5px solid ${val===o.v?o.col:C.border}`,
+            background:val===o.v?`${o.col}18`:C.bg2,
+            color:val===o.v?o.col:C.muted,transition:"all .15s"
+          }}>{o.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const sig = signal();
+
+  return (
+    <div>
+      <Card>
+        <SecTitle>Manual Setup Builder</SecTitle>
+        <Row label="1. HTF BIAS" val={bias} set={setBias} opts={[
+          {v:"bull",label:"📈 Bullish",col:C.bull},{v:"bear",label:"📉 Bearish",col:C.bear},{v:"range",label:"↔ Range",col:C.gold}
+        ]}/>
+        <Row label="2. LIQUIDITY GRAB?" val={liq} set={setLiq} opts={[
+          {v:"bsl",label:"💧 BSL Grab",col:C.bear},{v:"ssl",label:"💧 SSL Grab",col:C.blue},{v:"none",label:"❌ Nahi",col:C.muted}
+        ]}/>
+        <Row label="3. ENTRY ZONE" val={zone} set={setZone} opts={[
+          {v:"ob",label:"OB",col:C.gold},{v:"fvg",label:"FVG",col:C.blue},{v:"ifvg",label:"IFVG",col:C.purple},{v:"none",label:"None",col:C.muted}
+        ]}/>
+        <Row label="4. MSS CONFIRMED?" val={mss} set={setMss} opts={[
+          {v:"yes",label:"✅ Yes",col:C.bull},{v:"no",label:"❌ Pending",col:C.bear}
+        ]}/>
+        <Row label="5. KILL ZONE ACTIVE?" val={kz} set={setKz} opts={[
+          {v:"yes",label:"🟢 London/NY",col:C.bull},{v:"no",label:"🔴 Off Hours",col:C.bear}
+        ]}/>
+      </Card>
+
+      <Card>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+          <SecTitle children="Confluence Score"/>
+          <div style={{fontFamily:"monospace",fontSize:20,fontWeight:700,
+            color:score>=4?C.bull:score>=2?C.gold:C.bear}}>{score}/5</div>
+        </div>
+        <div style={{height:7,background:C.border,borderRadius:4,overflow:"hidden"}}>
+          <div style={{height:"100%",width:`${score*20}%`,
+            background:score>=4?C.bull:score>=2?C.gold:C.bear,borderRadius:4,transition:"width .4s"}}/>
+        </div>
+      </Card>
+
+      {sig && (
+        <div style={{background:`${sig.col}10`,border:`1.5px solid ${sig.col}44`,
+          borderRadius:12,padding:16,textAlign:"center"}}>
+          <div style={{fontSize:20,fontWeight:800,fontFamily:"monospace",color:sig.col}}>{sig.text}</div>
+        </div>
+      )}
+
+      <Card accent={C.gold} style={{marginTop:12}}>
+        <SecTitle color={C.gold}>🎯 Tight SL Tips</SecTitle>
+        {[
+          {t:"OB Entry",d:"OB ke middle mein enter karo, SL body ke 2 pips bahar."},
+          {t:"FVG Entry",d:"FVG ke 50% pe entry, SL FVG ke bahar 1-2 pips."},
+          {t:"After Grab",d:"Wick ke tip ke 3 pips bahar SL — retail SL wali jagah nahi."},
+        ].map((item,i)=>(
+          <div key={i} style={{padding:"8px 0",borderBottom:i<2?`1px solid ${C.border}`:"none"}}>
+            <div style={{fontSize:11,fontWeight:600,color:C.gold,marginBottom:2}}>{item.t}</div>
+            <div style={{fontSize:11,color:C.muted,lineHeight:1.5}}>{item.d}</div>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
+// ── RR CALCULATOR ───────────────────────────────────────────────────────────
+function RRTab() {
+  const [entry,setEntry] = useState("");
+  const [sl,setSl]       = useState("");
+  const [tp,setTp]       = useState("");
+  const [cap,setCap]     = useState("10000");
+  const [riskP,setRisk]  = useState("1");
+  const [dir,setDir]     = useState("buy");
+
+  const e=parseFloat(entry),s=parseFloat(sl),t=parseFloat(tp);
+  const valid=!isNaN(e)&&!isNaN(s)&&!isNaN(t)&&e!==s&&e!==t;
+  const slP=valid?Math.abs(e-s):0, tpP=valid?Math.abs(t-e):0;
+  const rr=slP>0?tpP/slP:0;
+  const riskAmt=parseFloat(cap)*parseFloat(riskP)/100;
+  const profit=riskAmt*rr;
+  const pos=slP>0?(riskAmt/slP).toFixed(3):0;
+  const rrCol=rr>=3?C.bull:rr>=2?C.gold:C.bear;
+
+  return (
+    <div>
+      <Card>
+        <SecTitle>Risk:Reward Calculator</SecTitle>
+        <div style={{display:"flex",gap:8,marginBottom:14}}>
+          {["buy","sell"].map(d=>(
+            <button key={d} onClick={()=>setDir(d)} style={{
+              flex:1,padding:8,borderRadius:8,fontSize:11,fontWeight:700,cursor:"pointer",
+              border:`1.5px solid ${dir===d?(d==="buy"?C.bull:C.bear):C.border}`,
+              background:dir===d?(d==="buy"?`${C.bull}18`:`${C.bear}18`):C.bg2,
+              color:dir===d?(d==="buy"?C.bull:C.bear):C.muted
+            }}>{d==="buy"?"📈 BUY":"📉 SELL"}</button>
+          ))}
+        </div>
+        {[
+          {l:"Entry Price",v:entry,s:setEntry,h:"e.g. 1.08500"},
+          {l:`SL (${dir==="buy"?"neeche":"upar"})`,v:sl,s:setSl,h:dir==="buy"?"1.08450":"1.08560"},
+          {l:`TP (${dir==="buy"?"upar":"neeche"})`,v:tp,s:setTp,h:dir==="buy"?"1.08700":"1.08200"},
+        ].map(f=>(
+          <div key={f.l} style={{marginBottom:10}}>
+            <div style={{fontSize:10,color:C.muted,fontFamily:"monospace",marginBottom:4}}>{f.l}</div>
+            <input value={f.v} onChange={e=>f.s(e.target.value)} placeholder={f.h}
+              style={{width:"100%",background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,
+                padding:"9px 12px",color:C.text,fontSize:13,fontFamily:"monospace",outline:"none"}}/>
+          </div>
+        ))}
+        <div style={{display:"flex",gap:8}}>
+          {[{l:"Capital ($)",v:cap,s:setCap},{l:"Risk %",v:riskP,s:setRisk}].map(f=>(
+            <div key={f.l} style={{flex:1}}>
+              <div style={{fontSize:10,color:C.muted,fontFamily:"monospace",marginBottom:4}}>{f.l}</div>
+              <input value={f.v} onChange={e=>f.s(e.target.value)}
+                style={{width:"100%",background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,
+                  padding:"9px 12px",color:C.text,fontSize:13,fontFamily:"monospace",outline:"none"}}/>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {valid && (
+        <Card accent={rrCol}>
+          <div style={{background:C.bg,borderRadius:9,padding:14,textAlign:"center",marginBottom:10}}>
+            <div style={{fontSize:9,color:C.muted,fontFamily:"monospace",marginBottom:4}}>RISK : REWARD</div>
+            <div style={{fontSize:28,fontWeight:800,fontFamily:"monospace",color:rrCol}}>1 : {rr.toFixed(2)}</div>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
+            {[
+              {l:"SL Pips",v:`${slP.toFixed(1)}`,c:C.bear},
+              {l:"TP Pips",v:`${tpP.toFixed(1)}`,c:C.bull},
+              {l:"Risk $",v:`$${riskAmt.toFixed(0)}`,c:C.bear},
+              {l:"Profit $",v:`$${profit.toFixed(0)}`,c:C.bull},
+            ].map(item=>(
+              <div key={item.l} style={{background:C.bg,borderRadius:9,padding:10}}>
+                <div style={{fontSize:9,color:C.muted,fontFamily:"monospace",marginBottom:3}}>{item.l}</div>
+                <div style={{fontSize:16,fontWeight:700,fontFamily:"monospace",color:item.c}}>{item.v}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{background:C.bg,borderRadius:9,padding:10,marginBottom:10}}>
+            <div style={{fontSize:9,color:C.muted,fontFamily:"monospace",marginBottom:3}}>Position Size</div>
+            <div style={{fontSize:16,fontWeight:700,fontFamily:"monospace",color:C.blue}}>{pos} units/pip</div>
+          </div>
+          <div style={{background:rr>=2?`${C.bull}10`:`${C.bear}10`,border:`1px solid ${rr>=2?C.bull:C.bear}33`,
+            borderRadius:8,padding:10,fontSize:11,fontWeight:600,color:rr>=2?C.bull:C.bear,textAlign:"center"}}>
+            {rr>=3?"🔥 Excellent! 1:3+ RR — ICT ka ideal trade":rr>=2?"✅ Valid trade — 1:2 minimum met":"❌ Skip karo — 1:2 nahi mila"}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ── JOURNAL ─────────────────────────────────────────────────────────────────
+function JournalTab() {
+  const [trades,setTrades]   = useState([]);
+  const [showForm,setShow]   = useState(false);
+  const [form,setForm]       = useState({pair:"",dir:"buy",entry:"",sl:"",tp:"",result:"",pnl:"",notes:"",date:new Date().toISOString().split("T")[0]});
+  const [aiRev,setAiRev]     = useState(null);
+  const [reviewing,setRev]   = useState(false);
+
+  const save = () => {
+    if (!form.pair) return;
+    setTrades(p=>[{...form,id:Date.now()},...p]);
+    setForm({pair:"",dir:"buy",entry:"",sl:"",tp:"",result:"",pnl:"",notes:"",date:new Date().toISOString().split("T")[0]});
+    setShow(false);
+  };
+
+  const wins=trades.filter(t=>t.result==="win").length;
+  const totalPnl=trades.reduce((s,t)=>s+(parseFloat(t.pnl)||0),0);
+
+  const reviewAI = async () => {
+    setRev(true);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:800,
+          messages:[{role:"user",content:`ICT trading coach ke taur pe yeh trades analyze karo aur Hinglish mein feedback do.
+Trades: ${JSON.stringify(trades.slice(0,10))}
+Sirf JSON respond karo:
+{"grade":"A|B|C|D","mistakes":["m1","m2"],"strengths":["s1"],"advice":"3-4 sentences Hinglish","focus":"ek sabse important improvement"}`}]})
+      });
+      const data = await res.json();
+      const raw = data.content.map(i=>i.text||"").join("");
+      setAiRev(JSON.parse(raw.replace(/```json|```/g,"").trim()));
+    } catch(e) { setAiRev({advice:"Review fail hua, dobara try karo."}); }
+    setRev(false);
+  };
+
+  const F = ({label,k,type="text",opts=null}) => (
+    <div style={{marginBottom:10}}>
+      <div style={{fontSize:10,color:C.muted,fontFamily:"monospace",marginBottom:4}}>{label}</div>
+      {opts
+        ? <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {opts.map(o=>(
+              <button key={o.v} onClick={()=>setForm(f=>({...f,[k]:o.v}))} style={{
+                padding:"6px 12px",borderRadius:6,fontSize:10,fontWeight:600,cursor:"pointer",
+                border:`1px solid ${form[k]===o.v?o.col:C.border}`,
+                background:form[k]===o.v?`${o.col}18`:C.bg,color:form[k]===o.v?o.col:C.muted
+              }}>{o.label}</button>
+            ))}
+          </div>
+        : <input type={type} value={form[k]} onChange={e=>setForm(f=>({...f,[k]:e.target.value}))}
+            style={{width:"100%",background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,
+              padding:"8px 11px",color:C.text,fontSize:12,fontFamily:"monospace",outline:"none"}}/>
+      }
+    </div>
+  );
+
+  return (
+    <div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:12}}>
+        {[
+          {l:"Trades",v:trades.length,c:C.text},
+          {l:"Win Rate",v:trades.length?`${Math.round(wins/trades.length*100)}%`:"—",c:wins>trades.length-wins?C.bull:C.bear},
+          {l:"P&L",v:`${totalPnl>=0?"+":""}$${totalPnl.toFixed(0)}`,c:totalPnl>=0?C.bull:C.bear},
+        ].map(s=>(
+          <div key={s.l} style={{background:C.bg2,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 12px",textAlign:"center"}}>
+            <div style={{fontSize:9,color:C.muted,fontFamily:"monospace",marginBottom:4}}>{s.l}</div>
+            <div style={{fontSize:18,fontWeight:700,fontFamily:"monospace",color:s.c}}>{s.v}</div>
+          </div>
+        ))}
+      </div>
+
+      <button onClick={()=>setShow(!showForm)} style={{
+        width:"100%",padding:11,borderRadius:9,border:`1px solid ${C.gold}44`,
+        background:showForm?`${C.gold}10`:C.bg2,color:C.gold,fontSize:12,fontWeight:700,
+        cursor:"pointer",marginBottom:12
+      }}>{showForm?"✕ Cancel":"+ New Trade Log"}</button>
+
+      {showForm && (
+        <Card accent={C.gold}>
+          <SecTitle>Trade Details</SecTitle>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+            <F label="PAIR" k="pair"/>
+            <F label="DATE" k="date" type="date"/>
+          </div>
+          <F label="DIRECTION" k="dir" opts={[{v:"buy",label:"📈 BUY",col:C.bull},{v:"sell",label:"📉 SELL",col:C.bear}]}/>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+            <F label="Entry" k="entry"/>
+            <F label="SL" k="sl"/>
+            <F label="TP" k="tp"/>
+          </div>
+          <F label="RESULT" k="result" opts={[{v:"win",label:"✅ WIN",col:C.bull},{v:"loss",label:"❌ LOSS",col:C.bear},{v:"be",label:"〰 BE",col:C.gold}]}/>
+          <F label="P&L ($)" k="pnl" type="number"/>
+          <div style={{marginBottom:10}}>
+            <div style={{fontSize:10,color:C.muted,fontFamily:"monospace",marginBottom:4}}>NOTES</div>
+            <textarea value={form.notes} onChange={e=>setForm(f=>({...f,notes:e.target.value}))}
+              placeholder="Setup kya tha? Kya sahi/galat kiya?"
+              style={{width:"100%",background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,
+                padding:"9px 12px",color:C.text,fontSize:11,resize:"none",height:56,outline:"none"}}/>
+          </div>
+          <button onClick={save} style={{
+            width:"100%",padding:11,borderRadius:8,border:"none",cursor:"pointer",
+            background:`linear-gradient(135deg,${C.gold},${C.btc})`,color:"#000",fontSize:12,fontWeight:700
+          }}>💾 SAVE TRADE</button>
+        </Card>
+      )}
+
+      {trades.length>=3 && (
+        <button onClick={reviewAI} disabled={reviewing} style={{
+          width:"100%",padding:11,borderRadius:9,border:`1px solid ${C.purple}44`,
+          background:C.bg2,color:reviewing?C.muted:C.purple,fontSize:12,fontWeight:700,
+          cursor:reviewing?"not-allowed":"pointer",marginBottom:12
+        }}>{reviewing?"🧠 Analyzing...":"🤖 AI Se Journal Review Karwao"}</button>
+      )}
+
+      {aiRev && (
+        <Card accent={C.purple}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+            <SecTitle color={C.purple} children="AI Coach Review"/>
+            {aiRev.grade && <div style={{fontFamily:"monospace",fontSize:22,fontWeight:800,
+              color:aiRev.grade==="A"?C.bull:aiRev.grade==="B"?C.gold:C.bear}}>{aiRev.grade}</div>}
+          </div>
+          <div style={{fontSize:11,color:C.muted,lineHeight:1.7,background:C.bg3,borderRadius:8,padding:10,marginBottom:10}}>{aiRev.advice}</div>
+          {aiRev.mistakes?.map((m,i)=>(
+            <div key={i} style={{fontSize:11,color:"#ff8a95",padding:"4px 0"}}>❌ {m}</div>
+          ))}
+          {aiRev.focus && (
+            <div style={{background:`${C.gold}10`,border:`1px solid ${C.gold}33`,borderRadius:8,padding:10,fontSize:11,color:C.gold,fontWeight:600,marginTop:8}}>
+              🎯 Focus: {aiRev.focus}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {trades.map(t=>(
+        <div key={t.id} style={{background:C.bg2,
+          border:`1px solid ${t.result==="win"?C.bull+"33":t.result==="loss"?C.bear+"33":C.border}`,
+          borderRadius:10,padding:12,marginBottom:8}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
+            <div style={{display:"flex",alignItems:"center",gap:8}}>
+              <span style={{fontSize:13,fontWeight:700,color:C.text,fontFamily:"monospace"}}>{t.pair}</span>
+              <Tag col={t.dir==="buy"?C.bull:C.bear}>{t.dir.toUpperCase()}</Tag>
+            </div>
+            <div style={{fontFamily:"monospace",fontSize:13,fontWeight:700,
+              color:t.result==="win"?C.bull:t.result==="loss"?C.bear:C.gold}}>
+              {t.pnl?(parseFloat(t.pnl)>0?"+":"")+`$${t.pnl}`:"—"}
+            </div>
+          </div>
+          <div style={{fontSize:10,color:C.muted,fontFamily:"monospace"}}>E:{t.entry||"—"} SL:{t.sl||"—"} TP:{t.tp||"—"} | {t.date}</div>
+          {t.notes && <div style={{fontSize:10,color:C.muted,marginTop:4,lineHeight:1.4}}>{t.notes}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── RULES ───────────────────────────────────────────────────────────────────
+function RulesTab() {
+  const rules = [
+    {e:"🏦",t:"Banks Ka Game",b:"Market retail ko trap karne ke liye move karta hai. Har fake breakout ek trap hai.",tags:[{l:"AMD",c:C.gold}]},
+    {e:"💧",t:"Liquidity = Entry",b:"Equal highs/lows = retail SL zone. Grab hone ke baad wapas aaye — entry lo.",tags:[{l:"BSL",c:C.bear},{l:"SSL",c:C.blue}]},
+    {e:"📦",t:"Order Block",b:"Last candle before big move. Price wapas OB fill karne aata hai.",tags:[{l:"Bullish OB",c:C.bull},{l:"Bearish OB",c:C.bear}]},
+    {e:"🌊",t:"Fair Value Gap",b:"3 candle imbalance. Price gap fill karne aata hai — FVG mein entry lo.",tags:[{l:"FVG",c:C.blue},{l:"IFVG",c:C.purple}]},
+    {e:"🔄",t:"MSS Confirm karo",b:"Liquidity grab ke baad 15min pe structure shift. Yahi entry trigger hai.",tags:[{l:"15min",c:C.gold}]},
+    {e:"🕐",t:"Kill Zones Only",b:"London 1:30-3:30 PM IST. NY Open 6:30-8:30 PM IST. Baaki time — NO TRADE.",tags:[{l:"London",c:C.gold},{l:"NY",c:C.bull}]},
+    {e:"📐",t:"Min 1:2 RR",b:"1:2 nahi mila? Skip karo. ICT mein 1:3-1:5 setups milte hain — wait karo.",tags:[{l:"1:2+",c:C.btc}]},
+    {e:"🧘",t:"Patience = Edge",b:"Din mein 1-2 trades. Overtrading = account destroy. Discipline se paisa aata hai.",tags:[{l:"Max 2/day",c:C.purple}]},
+  ];
+  return (
+    <div>
+      <Card accent={C.gold}>
+        <div style={{fontSize:11,color:"#ffd166",lineHeight:1.7,fontStyle:"italic",textAlign:"center"}}>
+          "Sirf tab trade lo jab market tumhare paas aaye — tum market ke peechhe mat bhaago."
+        </div>
+      </Card>
+      {rules.map((r,i)=>(
+        <Card key={i}>
+          <div style={{display:"flex",gap:12}}>
+            <div style={{fontSize:24,flexShrink:0}}>{r.e}</div>
+            <div>
+              <div style={{fontSize:13,fontWeight:700,color:C.text,marginBottom:4}}>{r.t}</div>
+              <div style={{fontSize:11,color:C.muted,lineHeight:1.6,marginBottom:6}}>{r.b}</div>
+              <div>{r.tags.map((t,j)=><Tag key={j} col={t.c}>{t.l}</Tag>)}</div>
+            </div>
+          </div>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+// ── MAIN APP ────────────────────────────────────────────────────────────────
+const TABS = [
+  {id:"ai",icon:"🤖",label:"AI Analyst"},
+  {id:"setup",icon:"🎯",label:"Setup"},
+  {id:"rr",icon:"📐",label:"RR Calc"},
+  {id:"journal",icon:"📓",label:"Journal"},
+  {id:"rules",icon:"⚡",label:"Rules"},
+];
+
+function App() {
+  const [tab,setTab] = useState("ai");
+  const render = () => {
+    switch(tab){
+      case "ai":      return <AITab/>;
+      case "setup":   return <SetupTab/>;
+      case "rr":      return <RRTab/>;
+      case "journal": return <JournalTab/>;
+      case "rules":   return <RulesTab/>;
+    }
+  };
+  return (
+    <div style={{background:C.bg,minHeight:"100vh",color:C.text}}>
+      <div style={{background:C.bg2,borderBottom:`1px solid ${C.border}`,padding:"13px 16px",textAlign:"center"}}>
+        <div style={{fontFamily:"monospace",fontSize:13,fontWeight:800,letterSpacing:2,
+          background:`linear-gradient(90deg,${C.gold},${C.btc},${C.bull})`,
+          WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>⚡ ICT AI TRADING ASSISTANT</div>
+        <div style={{fontSize:9,color:C.muted,letterSpacing:2,marginTop:2,fontFamily:"monospace"}}>SMART MONEY • TIGHT SL • HIGH RR</div>
+      </div>
+      <div style={{display:"flex",background:C.bg2,borderBottom:`1px solid ${C.border}`,overflowX:"auto"}}>
+        {TABS.map(t=>(
+          <button key={t.id} onClick={()=>setTab(t.id)} style={{
+            flexShrink:0,padding:"10px 10px",fontSize:9,fontWeight:700,cursor:"pointer",
+            border:"none",borderBottom:`2px solid ${tab===t.id?C.gold:"transparent"}`,
+            background:"transparent",color:tab===t.id?C.gold:C.muted,
+            textTransform:"uppercase",letterSpacing:.5,fontFamily:"monospace",whiteSpace:"nowrap"
+          }}>{t.icon} {t.label}</button>
+        ))}
+      </div>
+      <div style={{padding:14,maxWidth:500,margin:"0 auto"}}>{render()}</div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
